@@ -1,0 +1,306 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and workspace preferences. Strictly owner-scoped.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "twoFactorEnabled": { "type": "boolean" },
+        "activeOrgId": { "type": "string" },
+        "activeWorkspaceId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "TrustedDevice": {
+      "title": "TrustedDevice",
+      "description": "Registered Android device for session trust and remote revocation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "deviceModel": { "type": "string" },
+        "osVersion": { "type": "string" },
+        "revoked": { "type": "boolean" },
+        "firstSeenAt": { "type": "string", "format": "date-time" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "deviceName", "deviceModel", "osVersion", "revoked", "firstSeenAt", "lastSeenAt", "createdAt", "updatedAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Multi-tenant organization boundary owning members, roles, quotas, plans, and workspaces.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "planId": { "type": "string", "enum": ["PERSONAL", "TEAM", "BUSINESS", "ENTERPRISE"] },
+        "memberUids": { "type": "array" },
+        "roles": { "type": "object" },
+        "memberNames": { "type": "object" },
+        "jobsQuotaPerDay": { "type": "integer" },
+        "gbQuotaPerMonth": { "type": "number" },
+        "concurrentJobsLimit": { "type": "integer" },
+        "usedGbThisMonth": { "type": "number" },
+        "maxRetries": { "type": "integer" },
+        "trialEndsAt": { "type": "string", "format": "date-time" },
+        "legacyLicenseKey": { "type": "string" },
+        "youtubeCookieStatus": { "type": "string", "enum": ["NONE", "CONFIGURED", "EXPIRED"] },
+        "youtubeCookieUpdatedBy": { "type": "string" },
+        "allowedDomains": { "type": "array" },
+        "lastAcceptedInviteId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "planId", "memberUids", "roles", "memberNames", "jobsQuotaPerDay", "gbQuotaPerMonth", "concurrentJobsLimit", "usedGbThisMonth", "maxRetries", "createdAt", "updatedAt"]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Logical workspace inside an organization grouping fleet servers and media jobs.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "description", "memberUids", "createdAt", "updatedAt"]
+    },
+    "FleetServer": {
+      "title": "FleetServer",
+      "description": "Nebula media server registered in a workspace with TLS URL, tags, and live health telemetry.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "workspaceId": { "type": "string" },
+        "name": { "type": "string" },
+        "serverUrl": { "type": "string" },
+        "tags": { "type": "array" },
+        "status": { "type": "string", "enum": ["ONLINE", "MAINTENANCE", "OFFLINE"] },
+        "engineReady": { "type": "boolean" },
+        "ffmpegReady": { "type": "boolean" },
+        "pythonReady": { "type": "boolean" },
+        "diskFreeGb": { "type": "number" },
+        "loadPercent": { "type": "integer" },
+        "activeJobsCount": { "type": "integer" },
+        "region": { "type": "string" },
+        "version": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "lastHealthCheckAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "workspaceId", "name", "serverUrl", "tags", "status", "engineReady", "ffmpegReady", "pythonReady", "diskFreeGb", "loadPercent", "activeJobsCount", "memberUids", "lastHealthCheckAt", "createdAt", "updatedAt"]
+    },
+    "MediaJob": {
+      "title": "MediaJob",
+      "description": "Download or image-extraction job orchestrated across the organization's Nebula fleet.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "workspaceId": { "type": "string" },
+        "userId": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "serverId": { "type": "string" },
+        "serverName": { "type": "string" },
+        "url": { "type": "string" },
+        "title": { "type": "string" },
+        "kind": { "type": "string", "enum": ["VIDEO", "AUDIO", "PLAYLIST", "IMAGE"] },
+        "format": { "type": "string", "enum": ["mp4", "m4a", "mp3", "webm", "original"] },
+        "qualityPreset": { "type": "string" },
+        "priority": { "type": "string", "enum": ["LOW", "NORMAL", "HIGH", "URGENT"] },
+        "status": { "type": "string", "enum": ["QUEUED", "DISPATCHED", "EXECUTING", "COMPLETED", "FAILED", "CANCELLED", "SCHEDULED"] },
+        "progressPercent": { "type": "integer" },
+        "speedMbps": { "type": "number" },
+        "etaSeconds": { "type": "integer" },
+        "sizeMb": { "type": "number" },
+        "attempts": { "type": "integer" },
+        "maxAttempts": { "type": "integer" },
+        "extractVocals": { "type": "boolean" },
+        "fastMode": { "type": "boolean" },
+        "audioKbps": { "type": "integer" },
+        "scheduleMode": { "type": "string", "enum": ["IMMEDIATE", "ONCE", "DAILY", "WEEKLY"] },
+        "trimStart": { "type": "string" },
+        "trimEnd": { "type": "string" },
+        "playlistRange": { "type": "string" },
+        "speedLimitMbps": { "type": "number" },
+        "proxyUrl": { "type": "string" },
+        "destinationFolder": { "type": "string" },
+        "errorReason": { "type": "string" },
+        "imageCount": { "type": "integer" },
+        "requiredTags": { "type": "array" },
+        "readableUids": { "type": "array" },
+        "timeline": { "type": "array" },
+        "scheduledFor": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "workspaceId", "userId", "creatorName", "url", "title", "kind", "format", "qualityPreset", "priority", "status", "progressPercent", "speedMbps", "etaSeconds", "sizeMb", "attempts", "maxAttempts", "extractVocals", "fastMode", "audioKbps", "scheduleMode", "requiredTags", "readableUids", "timeline", "createdAt", "updatedAt"]
+    },
+    "AuditEvent": {
+      "title": "AuditEvent",
+      "description": "Immutable append-only audit event recording privileged actions.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "actorId": { "type": "string" },
+        "actorName": { "type": "string" },
+        "action": { "type": "string" },
+        "target": { "type": "string" },
+        "deviceInfo": { "type": "string" },
+        "detail": { "type": "string" },
+        "auditViewerUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "actorId", "actorName", "action", "target", "deviceInfo", "auditViewerUids", "createdAt"]
+    },
+    "OrgAlert": {
+      "title": "OrgAlert",
+      "description": "Operational alert for server offline, quota thresholds, failure streaks, or expiring licenses.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "severity": { "type": "string", "enum": ["INFO", "WARNING", "CRITICAL"] },
+        "category": { "type": "string", "enum": ["SERVER_OFFLINE", "QUOTA_80", "QUOTA_100", "REPEATED_FAILURE", "LICENSE_EXPIRING"] },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "acknowledged": { "type": "boolean" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "severity", "category", "title", "message", "acknowledged", "memberUids", "createdAt", "updatedAt"]
+    },
+    "ScopedApiKey": {
+      "title": "ScopedApiKey",
+      "description": "Scoped, expirable organization API key metadata.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "name": { "type": "string" },
+        "keyPrefix": { "type": "string" },
+        "scopes": { "type": "array" },
+        "revoked": { "type": "boolean" },
+        "adminUids": { "type": "array" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "keyPrefix", "scopes", "revoked", "adminUids", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "OrgWebhook": {
+      "title": "OrgWebhook",
+      "description": "HTTPS webhook subscription with HMAC secret metadata.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "url": { "type": "string" },
+        "events": { "type": "array" },
+        "hmacSecretHint": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "lastStatus": { "type": "string" },
+        "deliveryCount": { "type": "integer" },
+        "adminUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "url", "events", "hmacSecretHint", "enabled", "lastStatus", "deliveryCount", "adminUids", "createdAt", "updatedAt"]
+    },
+    "OrgInvoice": {
+      "title": "OrgInvoice",
+      "description": "Monthly metered billing invoice record.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "period": { "type": "string" },
+        "planId": { "type": "string" },
+        "seats": { "type": "integer" },
+        "jobsCount": { "type": "integer" },
+        "gbMetered": { "type": "number" },
+        "amountUsd": { "type": "number" },
+        "status": { "type": "string", "enum": ["OPEN", "PAID", "TRIAL"] },
+        "adminUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "period", "planId", "seats", "jobsCount", "gbMetered", "amountUsd", "status", "adminUids", "createdAt", "updatedAt"]
+    },
+    "OrgInvite": {
+      "title": "OrgInvite",
+      "description": "Time-boxed 7-day email invitation to join an organization with a specific role.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "orgName": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["ORG_ADMIN", "OPERATOR", "VIEWER", "AUDITOR", "MEMBER"] },
+        "invitedByUid": { "type": "string" },
+        "invitedByName": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "EXPIRED", "REVOKED"] },
+        "adminUids": { "type": "array" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "orgName", "email", "role", "invitedByUid", "invitedByName", "status", "adminUids", "expiresAt", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and active org/workspace selection."
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/TrustedDevice" },
+      "description": "Registered devices for the authenticated user."
+    },
+    "/orgs/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Organization document with memberUids, roles map, quotas, and plan metadata."
+    },
+    "/orgs/{orgId}/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Workspaces inside an organization."
+    },
+    "/orgs/{orgId}/servers/{serverId}": {
+      "schema": { "$ref": "#/entities/FleetServer" },
+      "description": "Registered Nebula servers in an organization."
+    },
+    "/orgs/{orgId}/jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/MediaJob" },
+      "description": "Download and image jobs in an organization."
+    },
+    "/orgs/{orgId}/auditEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/AuditEvent" },
+      "description": "Append-only immutable audit log events."
+    },
+    "/orgs/{orgId}/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/OrgAlert" },
+      "description": "Operational alerts for an organization."
+    },
+    "/orgs/{orgId}/apiKeys/{keyId}": {
+      "schema": { "$ref": "#/entities/ScopedApiKey" },
+      "description": "Scoped API keys managed by Org Admins."
+    },
+    "/orgs/{orgId}/webhooks/{hookId}": {
+      "schema": { "$ref": "#/entities/OrgWebhook" },
+      "description": "Webhook subscriptions managed by Org Admins."
+    },
+    "/orgs/{orgId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/OrgInvoice" },
+      "description": "Monthly metered invoices for the organization."
+    },
+    "/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/OrgInvite" },
+      "description": "Organization invitations scoped to org admins and the verified invitee email."
+    }
+  }
+}

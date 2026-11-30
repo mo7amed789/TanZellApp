@@ -1,0 +1,477 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNonEmptyString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBoundedStringList(arr, maxSize) {
+      return arr is list && arr.size() <= maxSize && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function orgDoc(orgId) {
+      return get(/databases/$(database)/documents/orgs/$(orgId)).data;
+    }
+
+    function isOrgMember(orgId) {
+      return isSignedIn() && request.auth.uid in orgDoc(orgId).memberUids;
+    }
+
+    function orgRole(orgId) {
+      return orgDoc(orgId).roles[request.auth.uid];
+    }
+
+    function isOrgAdmin(orgId) {
+      return isOrgMember(orgId) && orgRole(orgId) == 'ORG_ADMIN';
+    }
+
+    function isOrgOperator(orgId) {
+      return isOrgMember(orgId) && orgRole(orgId) == 'OPERATOR';
+    }
+
+    function isOrgViewer(orgId) {
+      return isOrgMember(orgId) && orgRole(orgId) == 'VIEWER';
+    }
+
+    function isOrgAuditor(orgId) {
+      return isOrgMember(orgId) && orgRole(orgId) == 'AUDITOR';
+    }
+
+    function isOrgMemberRole(orgId) {
+      return isOrgMember(orgId) && orgRole(orgId) == 'MEMBER';
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['userId', 'email', 'displayName', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'email', 'displayName', 'twoFactorEnabled', 'activeOrgId', 'activeWorkspaceId', 'createdAt', 'updatedAt']) &&
+             data.userId == userId &&
+             isNonEmptyString(data.email, 3, 120) &&
+             isNonEmptyString(data.displayName, 1, 80) &&
+             (!('twoFactorEnabled' in data) || data.twoFactorEnabled is bool) &&
+             (!('activeOrgId' in data) || isNonEmptyString(data.activeOrgId, 1, 128)) &&
+             (!('activeWorkspaceId' in data) || isNonEmptyString(data.activeWorkspaceId, 1, 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTrustedDevice(data, userId) {
+      return data.keys().hasAll(['userId', 'deviceName', 'deviceModel', 'osVersion', 'revoked', 'firstSeenAt', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'deviceName', 'deviceModel', 'osVersion', 'revoked', 'firstSeenAt', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
+             data.userId == userId &&
+             isNonEmptyString(data.deviceName, 1, 80) &&
+             isNonEmptyString(data.deviceModel, 1, 80) &&
+             isNonEmptyString(data.osVersion, 1, 40) &&
+             data.revoked is bool &&
+             data.firstSeenAt is timestamp && data.firstSeenAt <= request.time &&
+             data.lastSeenAt is timestamp && data.lastSeenAt <= request.time &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidOrg(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'planId', 'memberUids', 'roles', 'memberNames', 'jobsQuotaPerDay', 'gbQuotaPerMonth', 'concurrentJobsLimit', 'usedGbThisMonth', 'maxRetries', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['ownerId', 'name', 'planId', 'memberUids', 'roles', 'memberNames', 'jobsQuotaPerDay', 'gbQuotaPerMonth', 'concurrentJobsLimit', 'usedGbThisMonth', 'maxRetries', 'trialEndsAt', 'legacyLicenseKey', 'youtubeCookieStatus', 'youtubeCookieUpdatedBy', 'allowedDomains', 'lastAcceptedInviteId', 'createdAt', 'updatedAt']) &&
+             isNonEmptyString(data.ownerId, 1, 128) &&
+             isNonEmptyString(data.name, 2, 80) &&
+             (data.planId in ['PERSONAL', 'TEAM', 'BUSINESS', 'ENTERPRISE']) &&
+             isBoundedStringList(data.memberUids, 50) &&
+             data.memberUids.size() >= 1 &&
+             data.roles is map &&
+             data.memberNames is map &&
+             data.jobsQuotaPerDay is int && data.jobsQuotaPerDay >= 1 && data.jobsQuotaPerDay <= 100000 &&
+             data.gbQuotaPerMonth is number && data.gbQuotaPerMonth >= 1 && data.gbQuotaPerMonth <= 1000000 &&
+             data.concurrentJobsLimit is int && data.concurrentJobsLimit >= 1 && data.concurrentJobsLimit <= 10000 &&
+             data.usedGbThisMonth is number && data.usedGbThisMonth >= 0 &&
+             data.maxRetries is int && data.maxRetries >= 0 && data.maxRetries <= 10 &&
+             (!('trialEndsAt' in data) || (data.trialEndsAt is timestamp)) &&
+             (!('legacyLicenseKey' in data) || isNonEmptyString(data.legacyLicenseKey, 4, 64)) &&
+             (!('youtubeCookieStatus' in data) || (data.youtubeCookieStatus in ['NONE', 'CONFIGURED', 'EXPIRED'])) &&
+             (!('youtubeCookieUpdatedBy' in data) || isNonEmptyString(data.youtubeCookieUpdatedBy, 1, 80)) &&
+             (!('allowedDomains' in data) || isBoundedStringList(data.allowedDomains, 25)) &&
+             (!('lastAcceptedInviteId' in data) || isNonEmptyString(data.lastAcceptedInviteId, 1, 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWorkspace(data, orgId) {
+      return data.keys().hasAll(['orgId', 'name', 'description', 'memberUids', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['orgId', 'name', 'description', 'memberUids', 'createdAt', 'updatedAt']) &&
+             data.orgId == orgId &&
+             isNonEmptyString(data.name, 1, 60) &&
+             data.description is string && data.description.size() <= 200 &&
+             isBoundedStringList(data.memberUids, 50) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidServer(data, orgId) {
+      return data.keys().hasAll(['orgId', 'workspaceId', 'name', 'serverUrl', 'tags', 'status', 'engineReady', 'ffmpegReady', 'pythonReady', 'diskFreeGb', 'loadPercent', 'activeJobsCount', 'memberUids', 'lastHealthCheckAt', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['orgId', 'workspaceId', 'name', 'serverUrl', 'tags', 'status', 'engineReady', 'ffmpegReady', 'pythonReady', 'diskFreeGb', 'loadPercent', 'activeJobsCount', 'region', 'version', 'memberUids', 'lastHealthCheckAt', 'createdAt', 'updatedAt']) &&
+             data.orgId == orgId &&
+             isNonEmptyString(data.workspaceId, 1, 128) &&
+             isNonEmptyString(data.name, 2, 80) &&
+             isNonEmptyString(data.serverUrl, 8, 300) &&
+             data.serverUrl.matches('^https://.+') &&
+             isBoundedStringList(data.tags, 10) &&
+             (data.status in ['ONLINE', 'MAINTENANCE', 'OFFLINE']) &&
+             data.engineReady is bool &&
+             data.ffmpegReady is bool &&
+             data.pythonReady is bool &&
+             data.diskFreeGb is number && data.diskFreeGb >= 0 &&
+             data.loadPercent is int && data.loadPercent >= 0 && data.loadPercent <= 100 &&
+             data.activeJobsCount is int && data.activeJobsCount >= 0 &&
+             (!('region' in data) || isNonEmptyString(data.region, 1, 60)) &&
+             (!('version' in data) || isNonEmptyString(data.version, 1, 40)) &&
+             isBoundedStringList(data.memberUids, 50) &&
+             data.lastHealthCheckAt is timestamp && data.lastHealthCheckAt <= request.time &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidJob(data, orgId) {
+      return data.keys().hasAll(['orgId', 'workspaceId', 'userId', 'creatorName', 'url', 'title', 'kind', 'format', 'qualityPreset', 'priority', 'status', 'progressPercent', 'speedMbps', 'etaSeconds', 'sizeMb', 'attempts', 'maxAttempts', 'extractVocals', 'fastMode', 'audioKbps', 'scheduleMode', 'requiredTags', 'readableUids', 'timeline', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['orgId', 'workspaceId', 'userId', 'creatorName', 'serverId', 'serverName', 'url', 'title', 'kind', 'format', 'qualityPreset', 'priority', 'status', 'progressPercent', 'speedMbps', 'etaSeconds', 'sizeMb', 'attempts', 'maxAttempts', 'extractVocals', 'fastMode', 'audioKbps', 'scheduleMode', 'trimStart', 'trimEnd', 'playlistRange', 'speedLimitMbps', 'proxyUrl', 'destinationFolder', 'errorReason', 'imageCount', 'requiredTags', 'readableUids', 'timeline', 'scheduledFor', 'createdAt', 'updatedAt']) &&
+             data.orgId == orgId &&
+             isNonEmptyString(data.workspaceId, 1, 128) &&
+             isNonEmptyString(data.userId, 1, 128) &&
+             isNonEmptyString(data.creatorName, 1, 80) &&
+             (!('serverId' in data) || isNonEmptyString(data.serverId, 1, 128)) &&
+             (!('serverName' in data) || isNonEmptyString(data.serverName, 1, 80)) &&
+             isNonEmptyString(data.url, 8, 500) &&
+             data.url.matches('^https://.+') &&
+             isNonEmptyString(data.title, 1, 160) &&
+             (data.kind in ['VIDEO', 'AUDIO', 'PLAYLIST', 'IMAGE']) &&
+             (data.format in ['mp4', 'm4a', 'mp3', 'webm', 'original']) &&
+             isNonEmptyString(data.qualityPreset, 1, 60) &&
+             (data.priority in ['LOW', 'NORMAL', 'HIGH', 'URGENT']) &&
+             (data.status in ['QUEUED', 'DISPATCHED', 'EXECUTING', 'COMPLETED', 'FAILED', 'CANCELLED', 'SCHEDULED']) &&
+             data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100 &&
+             data.speedMbps is number && data.speedMbps >= 0 &&
+             data.etaSeconds is int && data.etaSeconds >= 0 &&
+             data.sizeMb is number && data.sizeMb >= 0 &&
+             data.attempts is int && data.attempts >= 0 && data.attempts <= 10 &&
+             data.maxAttempts is int && data.maxAttempts >= 1 && data.maxAttempts <= 10 &&
+             data.extractVocals is bool &&
+             data.fastMode is bool &&
+             data.audioKbps is int && data.audioKbps >= 64 && data.audioKbps <= 512 &&
+             (data.scheduleMode in ['IMMEDIATE', 'ONCE', 'DAILY', 'WEEKLY']) &&
+             (!('trimStart' in data) || (data.trimStart is string && data.trimStart.size() <= 20)) &&
+             (!('trimEnd' in data) || (data.trimEnd is string && data.trimEnd.size() <= 20)) &&
+             (!('playlistRange' in data) || (data.playlistRange is string && data.playlistRange.size() <= 40)) &&
+             (!('speedLimitMbps' in data) || (data.speedLimitMbps is number && data.speedLimitMbps >= 0)) &&
+             (!('proxyUrl' in data) || (data.proxyUrl is string && data.proxyUrl.size() <= 200)) &&
+             (!('destinationFolder' in data) || (data.destinationFolder is string && data.destinationFolder.size() <= 120)) &&
+             (!('errorReason' in data) || (data.errorReason is string && data.errorReason.size() <= 240)) &&
+             (!('imageCount' in data) || (data.imageCount is int && data.imageCount >= 0)) &&
+             isBoundedStringList(data.requiredTags, 10) &&
+             isBoundedStringList(data.readableUids, 50) &&
+             isBoundedStringList(data.timeline, 20) &&
+             (!('scheduledFor' in data) || (data.scheduledFor is timestamp)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAuditEvent(data, orgId) {
+      return data.keys().hasAll(['orgId', 'actorId', 'actorName', 'action', 'target', 'deviceInfo', 'auditViewerUids', 'createdAt']) &&
+             data.keys().hasOnly(['orgId', 'actorId', 'actorName', 'action', 'target', 'deviceInfo', 'detail', 'auditViewerUids', 'createdAt']) &&
+             data.orgId == orgId &&
+             isNonEmptyString(data.actorId, 1, 128) &&
+             isNonEmptyString(data.actorName, 1, 80) &&
+             isNonEmptyString(data.action, 2, 80) &&
+             isNonEmptyString(data.target, 1, 160) &&
+             isNonEmptyString(data.deviceInfo, 1, 120) &&
+             (!('detail' in data) || (data.detail is string && data.detail.size() <= 300)) &&
+             isBoundedStringList(data.auditViewerUids, 50) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAlert(data, orgId) {
+      return data.keys().hasAll(['orgId', 'severity', 'category', 'title', 'message', 'acknowledged', 'memberUids', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['orgId', 'severity', 'category', 'title', 'message', 'acknowledged', 'memberUids', 'createdAt', 'updatedAt']) &&
+             data.orgId == orgId &&
+             (data.severity in ['INFO', 'WARNING', 'CRITICAL']) &&
+             (data.category in ['SERVER_OFFLINE', 'QUOTA_80', 'QUOTA_100', 'REPEATED_FAILURE', 'LICENSE_EXPIRING']) &&
+             isNonEmptyString(data.title, 2, 100) &&
+             isNonEmptyString(data.message, 2, 300) &&
+             data.acknowledged is bool &&
+             isBoundedStringList(data.memberUids, 50) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidApiKey(data, orgId) {
+      return data.keys().hasAll(['orgId', 'name', 'keyPrefix', 'scopes', 'revoked', 'adminUids', 'expiresAt', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['orgId', 'name', 'keyPrefix', 'scopes', 'revoked', 'adminUids', 'expiresAt', 'createdAt', 'updatedAt']) &&
+             data.orgId == orgId &&
+             isNonEmptyString(data.name, 2, 60) &&
+             isNonEmptyString(data.keyPrefix, 4, 24) &&
+             isBoundedStringList(data.scopes, 5) &&
+             data.revoked is bool &&
+             isBoundedStringList(data.adminUids, 20) &&
+             data.expiresAt is timestamp &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWebhook(data, orgId) {
+      return data.keys().hasAll(['orgId', 'url', 'events', 'hmacSecretHint', 'enabled', 'lastStatus', 'deliveryCount', 'adminUids', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['orgId', 'url', 'events', 'hmacSecretHint', 'enabled', 'lastStatus', 'deliveryCount', 'adminUids', 'createdAt', 'updatedAt']) &&
+             data.orgId == orgId &&
+             isNonEmptyString(data.url, 8, 300) &&
+             data.url.matches('^https://.+') &&
+             isBoundedStringList(data.events, 10) &&
+             isNonEmptyString(data.hmacSecretHint, 4, 40) &&
+             data.enabled is bool &&
+             isNonEmptyString(data.lastStatus, 2, 60) &&
+             data.deliveryCount is int && data.deliveryCount >= 0 &&
+             isBoundedStringList(data.adminUids, 20) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidInvoice(data, orgId) {
+      return data.keys().hasAll(['orgId', 'period', 'planId', 'seats', 'jobsCount', 'gbMetered', 'amountUsd', 'status', 'adminUids', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['orgId', 'period', 'planId', 'seats', 'jobsCount', 'gbMetered', 'amountUsd', 'status', 'adminUids', 'createdAt', 'updatedAt']) &&
+             data.orgId == orgId &&
+             isNonEmptyString(data.period, 4, 30) &&
+             (data.planId in ['PERSONAL', 'TEAM', 'BUSINESS', 'ENTERPRISE']) &&
+             data.seats is int && data.seats >= 1 &&
+             data.jobsCount is int && data.jobsCount >= 0 &&
+             data.gbMetered is number && data.gbMetered >= 0 &&
+             data.amountUsd is number && data.amountUsd >= 0 &&
+             (data.status in ['OPEN', 'PAID', 'TRIAL']) &&
+             isBoundedStringList(data.adminUids, 20) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidInvite(data) {
+      return data.keys().hasAll(['orgId', 'orgName', 'email', 'role', 'invitedByUid', 'invitedByName', 'status', 'adminUids', 'expiresAt', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['orgId', 'orgName', 'email', 'role', 'invitedByUid', 'invitedByName', 'status', 'adminUids', 'expiresAt', 'createdAt', 'updatedAt']) &&
+             isValidId(data.orgId) &&
+             isNonEmptyString(data.orgName, 2, 80) &&
+             isNonEmptyString(data.email, 3, 120) &&
+             (data.role in ['ORG_ADMIN', 'OPERATOR', 'VIEWER', 'AUDITOR', 'MEMBER']) &&
+             isNonEmptyString(data.invitedByUid, 1, 128) &&
+             isNonEmptyString(data.invitedByName, 1, 80) &&
+             (data.status in ['PENDING', 'ACCEPTED', 'EXPIRED', 'REVOKED']) &&
+             isBoundedStringList(data.adminUids, 20) &&
+             data.expiresAt is timestamp &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- COLLECTION RULES ---
+
+    // 1. User profiles & trusted devices (strictly owner-scoped)
+    match /users/{userId} {
+      allow get, list: if isSignedIn() && request.auth.uid == userId;
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId);
+      allow update: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(userId);
+
+      match /devices/{deviceId} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         isValidId(deviceId) &&
+                         isValidTrustedDevice(incoming(), userId);
+        allow update: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         isValidId(deviceId) &&
+                         isValidTrustedDevice(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt;
+        allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(deviceId);
+      }
+    }
+
+    // 2. Organizations & multi-tenant subcollections
+    match /orgs/{orgId} {
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+      allow get: if isSignedIn() && isValidId(orgId) && request.auth.uid in existing().memberUids;
+      allow create: if isSignedIn() &&
+                       isValidId(orgId) &&
+                       isValidOrg(incoming()) &&
+                       incoming().ownerId == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().memberUids.size() == 1 &&
+                       incoming().roles[request.auth.uid] == 'ORG_ADMIN';
+
+      allow update: if isSignedIn() &&
+                       isValidId(orgId) &&
+                       isValidOrg(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Org Admin updates organization settings, members, plans, quotas
+                         (request.auth.uid in existing().memberUids && existing().roles[request.auth.uid] == 'ORG_ADMIN') ||
+                         // Action 2: Operator updates YouTube cookies status
+                         (request.auth.uid in existing().memberUids &&
+                          existing().roles[request.auth.uid] == 'OPERATOR' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['youtubeCookieStatus', 'youtubeCookieUpdatedBy', 'updatedAt'])) ||
+                         // Action 3: Admin/Operator/Member updates metered GB usage on job completion
+                         (request.auth.uid in existing().memberUids &&
+                          (existing().roles[request.auth.uid] in ['ORG_ADMIN', 'OPERATOR', 'MEMBER']) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['usedGbThisMonth', 'updatedAt'])) ||
+                         // Action 4: Invited user accepts a verified PENDING invite for their email
+                         ('lastAcceptedInviteId' in incoming() &&
+                          request.auth.token.email_verified == true &&
+                          !(request.auth.uid in existing().memberUids) &&
+                          request.auth.uid in incoming().memberUids &&
+                          incoming().memberUids.hasAll(existing().memberUids) &&
+                          incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'roles', 'memberNames', 'lastAcceptedInviteId', 'updatedAt']) &&
+                          exists(/databases/$(database)/documents/invites/$(incoming().lastAcceptedInviteId)) &&
+                          get(/databases/$(database)/documents/invites/$(incoming().lastAcceptedInviteId)).data.orgId == orgId &&
+                          get(/databases/$(database)/documents/invites/$(incoming().lastAcceptedInviteId)).data.status == 'PENDING' &&
+                          get(/databases/$(database)/documents/invites/$(incoming().lastAcceptedInviteId)).data.email == request.auth.token.email &&
+                          incoming().roles[request.auth.uid] == get(/databases/$(database)/documents/invites/$(incoming().lastAcceptedInviteId)).data.role)
+                       );
+
+      allow delete: if isSignedIn() && isValidId(orgId) && existing().ownerId == request.auth.uid;
+
+      match /workspaces/{workspaceId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(workspaceId) && isOrgMember(orgId);
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidWorkspace(incoming(), orgId) && isOrgAdmin(orgId);
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidWorkspace(incoming(), orgId) && isOrgAdmin(orgId) && incoming().createdAt == existing().createdAt;
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isOrgAdmin(orgId);
+      }
+
+      match /servers/{serverId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(serverId) && isOrgMember(orgId);
+        allow create: if isSignedIn() && isValidId(serverId) && isValidServer(incoming(), orgId) && isOrgAdmin(orgId);
+        allow update: if isSignedIn() && isValidId(serverId) && isValidServer(incoming(), orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().createdAt == existing().createdAt && (
+                           isOrgAdmin(orgId) ||
+                           ((isOrgOperator(orgId) || isOrgMemberRole(orgId)) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['activeJobsCount', 'loadPercent', 'lastHealthCheckAt', 'updatedAt']))
+                         );
+        allow delete: if isSignedIn() && isValidId(serverId) && isOrgAdmin(orgId);
+      }
+
+      match /jobs/{jobId} {
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.readableUids || resource.data.userId == request.auth.uid);
+        allow get: if isSignedIn() && isValidId(jobId) && isOrgMember(orgId) && !isOrgAuditor(orgId) && (
+          isOrgAdmin(orgId) || isOrgOperator(orgId) || isOrgViewer(orgId) || existing().userId == request.auth.uid
+        );
+        allow create: if isSignedIn() && isValidId(jobId) && isValidJob(incoming(), orgId) &&
+                         incoming().userId == request.auth.uid &&
+                         (isOrgAdmin(orgId) || isOrgOperator(orgId) || isOrgMemberRole(orgId));
+        allow update: if isSignedIn() && isValidId(jobId) && isValidJob(incoming(), orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt && (
+                           isOrgAdmin(orgId) ||
+                           isOrgOperator(orgId) ||
+                           (isOrgMemberRole(orgId) && existing().userId == request.auth.uid)
+                         );
+        allow delete: if isSignedIn() && isValidId(jobId) && isOrgAdmin(orgId);
+      }
+
+      match /auditEvents/{eventId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.auditViewerUids;
+        allow get: if isSignedIn() && isValidId(eventId) && (isOrgAdmin(orgId) || isOrgAuditor(orgId));
+        allow create: if isSignedIn() && isValidId(eventId) && isValidAuditEvent(incoming(), orgId) &&
+                         incoming().actorId == request.auth.uid &&
+                         isOrgMember(orgId);
+        // Append-only audit log: update and delete strictly forbidden (FR-34)
+        allow update, delete: if false;
+      }
+
+      match /alerts/{alertId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(alertId) && isOrgMember(orgId);
+        allow create: if isSignedIn() && isValidId(alertId) && isValidAlert(incoming(), orgId) && isOrgMember(orgId);
+        allow update: if isSignedIn() && isValidId(alertId) && isValidAlert(incoming(), orgId) &&
+                         isOrgMember(orgId) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['acknowledged', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(alertId) && isOrgAdmin(orgId);
+      }
+
+      match /apiKeys/{keyId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.adminUids;
+        allow get: if isSignedIn() && isValidId(keyId) && isOrgAdmin(orgId);
+        allow create: if isSignedIn() && isValidId(keyId) && isValidApiKey(incoming(), orgId) && isOrgAdmin(orgId);
+        allow update: if isSignedIn() && isValidId(keyId) && isValidApiKey(incoming(), orgId) && isOrgAdmin(orgId) && incoming().createdAt == existing().createdAt;
+        allow delete: if isSignedIn() && isValidId(keyId) && isOrgAdmin(orgId);
+      }
+
+      match /webhooks/{hookId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.adminUids;
+        allow get: if isSignedIn() && isValidId(hookId) && isOrgAdmin(orgId);
+        allow create: if isSignedIn() && isValidId(hookId) && isValidWebhook(incoming(), orgId) && isOrgAdmin(orgId);
+        allow update: if isSignedIn() && isValidId(hookId) && isValidWebhook(incoming(), orgId) && isOrgAdmin(orgId) && incoming().createdAt == existing().createdAt;
+        allow delete: if isSignedIn() && isValidId(hookId) && isOrgAdmin(orgId);
+      }
+
+      match /invoices/{invoiceId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.adminUids;
+        allow get: if isSignedIn() && isValidId(invoiceId) && isOrgAdmin(orgId);
+        allow create: if isSignedIn() && isValidId(invoiceId) && isValidInvoice(incoming(), orgId) && isOrgAdmin(orgId);
+        allow update: if isSignedIn() && isValidId(invoiceId) && isValidInvoice(incoming(), orgId) && isOrgAdmin(orgId) && incoming().createdAt == existing().createdAt;
+        allow delete: if isSignedIn() && isValidId(invoiceId) && isOrgAdmin(orgId);
+      }
+    }
+
+    // 3. Organization invitations
+    match /invites/{inviteId} {
+      allow list: if isSignedIn() && (
+        request.auth.uid in resource.data.adminUids ||
+        (request.auth.token.email_verified == true && resource.data.email == request.auth.token.email)
+      );
+      allow get: if isSignedIn() && isValidId(inviteId) && (
+        isOrgAdmin(existing().orgId) ||
+        (request.auth.token.email_verified == true && existing().email == request.auth.token.email)
+      );
+      allow create: if isSignedIn() && isValidId(inviteId) && isValidInvite(incoming()) && isOrgAdmin(incoming().orgId);
+      allow update: if isSignedIn() && isValidId(inviteId) && isValidInvite(incoming()) &&
+                       incoming().orgId == existing().orgId &&
+                       incoming().email == existing().email &&
+                       incoming().createdAt == existing().createdAt && (
+                         isOrgAdmin(existing().orgId) ||
+                         (request.auth.token.email_verified == true &&
+                          existing().email == request.auth.token.email &&
+                          existing().status == 'PENDING' &&
+                          incoming().status == 'ACCEPTED' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+                       );
+      allow delete: if isSignedIn() && isValidId(inviteId) && isOrgAdmin(existing().orgId);
+    }
+  }
+}

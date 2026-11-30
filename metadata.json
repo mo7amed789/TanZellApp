@@ -1,0 +1,6 @@
+{
+  "name": "Tanzeel Enterprise",
+  "description": "Multi-tenant enterprise media orchestration, fleet management, audit, and licensing client for Nebula servers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
